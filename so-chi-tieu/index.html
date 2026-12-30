@@ -152,8 +152,8 @@ async function read(){
   const m=location.hash.match(/[#&?]d=([A-Za-z0-9_-]+)/);if(!m)throw 0;
   const b=Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
   const d=JSON.parse(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).text());
-  const o={month:d.m,today:d.t,at:d.at,cats:d.c.map(c=>[c[0],c[1],c[2]]),budgets:{},funds:{},spent:{},company:d.co,income:d.inc,history:d.h,more:d.n-d.e.length,acc:d.a};
-  for(const [k,,,b,f,x] of d.c){if(b)o.budgets[k]=b;if(f!==null)o.funds[k]=f;if(x)o.spent[k]=x}
+  const o={month:d.m,today:d.t,at:d.at,cats:d.c.map(c=>[c[0],c[1],c[2]]),budgets:{},funds:{},spent:{},caps:{},company:d.co,income:d.inc,history:d.h,more:d.n-d.e.length,acc:d.a};
+  for(const [k,,,b,f,x,p] of d.c){if(p)o.caps[k]=p;if(b)o.budgets[k]=b;if(f!==null)o.funds[k]=f;if(x)o.spent[k]=x}
   o.entries=d.e.map(e=>({id:e[0],kind:['chi','thu','gop','nap'][e[1]],cat:typeof e[2]=='number'?d.c[e[2]][0]:e[2],amount:e[3],note:e[4],day:d.m+'-'+String(e[5]).padStart(2,'0'),who:d.w[e[6]],acc:e[7]||null}));
   o.savings=d.s.map(x=>({name:x[0],amount:x[1]}));o.goals=d.g.map(g=>({name:g[0],target:g[1],amount:g[2],monthly:g[3],icon:g[4]}));
   return o;
@@ -177,8 +177,8 @@ function draw(){
   $('body').hidden=$('quick').hidden=false;$('mon').textContent=`Tháng ${m}/${y}`;$('at').textContent='Lúc '+S.at;$('more').textContent=S.more>0?`Còn ${S.more} khoản cũ hơn, gõ /xuat trong chat để tải đủ.`:'';
   $('left').textContent=!lim?'Đã chi '+vnd(out):left>=0?'Còn '+vnd(left):'Vượt '+vnd(-left);$('left').classList.toggle('over',lim>0&&left<0);
   $('sum').textContent=(lim?`Đã chi ${vnd(out)} trên ${vnd(lim)} của tháng. `:'')+(inc?`Thu ${vnd(inc)}, sau khi chi và góp quỹ ${rest>=0?'dư':'thiếu'} ${vnd(Math.abs(rest))}.`:'Chưa ghi thu nhập tháng này.');
-  $('fundBox').hidden=!Object.keys(F).length;$('fSum').textContent=`Góp ${vnd(aside)} mỗi tháng, chưa dùng thì dồn sang tháng sau. Quỹ đầy khi đủ một năm.`;
-  $('funds').innerHTML=S.cats.filter(c=>c[0] in F).sort((a,b)=>B[b[0]]-B[a[0]]).map(([k,n])=>`<button data-k="${k}">${jar('f'+k,Math.max(0,Math.min(1,F[k]/(B[k]*12))),cIcon(k),'var(--grow)','var(--grow2)')}<b>${esc(n)}</b><span class="${F[k]<0?'over':''}">${F[k]<0?'quá '+short(-F[k]):'có '+short(F[k])}</span></button>`).join('');
+  $('fundBox').hidden=!Object.keys(F).length;$('fSum').textContent=`Góp ${vnd(aside)} mỗi tháng, chưa dùng thì dồn sang tháng sau. Quỹ đầy khi đủ một năm hoặc đủ mức góp sẵn.`;
+  $('funds').innerHTML=S.cats.filter(c=>c[0] in F).sort((a,b)=>(B[b[0]]||0)-(B[a[0]]||0)).map(([k,n])=>`<button data-k="${k}">${jar('f'+k,Math.max(0,Math.min(1,F[k]/(S.caps[k]||1))),cIcon(k),'var(--grow)','var(--grow2)')}<b>${esc(n)}</b><span class="${F[k]<0?'over':''}">${F[k]<0?'quá '+short(-F[k]):'có '+short(F[k])}</span></button>`).join('');
   $('jars').innerHTML=S.cats.filter(c=>B[c[0]]&&!(c[0] in F)).sort((a,b)=>B[b[0]]-B[a[0]]).map(([k,n])=>{const r=B[k]-spent(k);return `<button data-k="${k}">${jar(k,Math.max(0,Math.min(1,r/B[k])),cIcon(k))}<b>${esc(n)}</b><span class="${r<0?'over':''}">${r<0?'vượt '+short(-r):r==0?'vừa hết':'còn '+short(r)}</span></button>`}).join('');
   const oth=S.cats.filter(([k])=>!B[k]&&spent(k));$('otherBox').hidden=!oth.length;
   $('other').innerHTML=oth.map(([k,n])=>`<button class="item" data-k="${k}">${icon(cIcon(k))}<div><b>${esc(n)}</b>${k==S.company?'<span class="soft">Công ty trả lại, không tính vào nhà</span>':''}</div><strong>${vnd(spent(k))}</strong></button>`).join('');
@@ -196,7 +196,7 @@ function draw(){
 function drawJar(){
   const b=S.budgets[jarKey],s=spent(jarKey);$('tJar').textContent=name(jarKey);
   const f=S.funds[jarKey];$('fNap').hidden=f===undefined;
-  $('jSum').textContent=f!==undefined?`${f<0?'Đã chi quá '+vnd(-f):'Quỹ đang có '+vnd(f)}, góp ${vnd(b)} mỗi tháng. Tháng này chi ${vnd(s)}.`:`Đã chi ${vnd(s)}`+(b?(s>b?`, vượt ${vnd(s-b)}`:`, còn ${vnd(b-s)}`):'');
+  $('jSum').textContent=f!==undefined?`${f<0?'Đã chi quá '+vnd(-f):'Quỹ đang có '+vnd(f)}, ${b?'góp '+vnd(b)+' mỗi tháng':'loại góp sẵn một lần'}. Tháng này chi ${vnd(s)}.`:`Đã chi ${vnd(s)}`+(b?(s>b?`, vượt ${vnd(s-b)}`:`, còn ${vnd(b-s)}`):'');
   $('jList').innerHTML=days(S.entries.filter(e=>(e.kind=='chi'||e.kind=='nap')&&e.cat==jarKey));
 }
 let goalName=null,setOld=null,gop=null;
