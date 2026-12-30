@@ -73,6 +73,7 @@ dialog label .in,dialog label select{margin-top:4px;font-weight:400}
     <input class="in" id="find" type="search" placeholder="Tìm theo ghi chú, mục, người ghi" aria-label="Tìm khoản thu chi">
     <div id="list"></div><p class="soft" id="more" style="margin-top:8px"></p>
     <h2>Sáu tháng gần đây</h2><div class="card" id="hist"></div>
+    <div id="invBox"><h2>Đầu tư</h2><div class="card" id="inv"></div><p class="soft" style="margin-top:8px">Không tính vào tiền sẵn dùng.</p></div>
     <div class="row"><h2>Tiền đang để ở đâu</h2><button class="go" id="addSave" style="margin-top:20px">Thêm</button></div>
     <div class="card" id="save"></div><p class="soft" id="months" style="margin-top:8px"></p>
   </div>
@@ -152,7 +153,7 @@ async function read(){
   const m=location.hash.match(/[#&?]d=([A-Za-z0-9_-]+)/);if(!m)throw 0;
   const b=Uint8Array.from(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
   const d=JSON.parse(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).text());
-  const o={month:d.m,today:d.t,at:d.at,cats:d.c.map(c=>[c[0],c[1],c[2]]),budgets:{},funds:{},spent:{},caps:{},company:d.co,income:d.inc,history:d.h,more:d.n-d.e.length,acc:d.a};
+  const o={month:d.m,today:d.t,at:d.at,cats:d.c.map(c=>[c[0],c[1],c[2]]),budgets:{},funds:{},spent:{},caps:{},inv:d.i||{},company:d.co,income:d.inc,history:d.h,more:d.n-d.e.length,acc:d.a};
   for(const [k,,,b,f,x,p] of d.c){if(p)o.caps[k]=p;if(b)o.budgets[k]=b;if(f!==null)o.funds[k]=f;if(x)o.spent[k]=x}
   o.entries=d.e.map(e=>({id:e[0],kind:['chi','thu','gop','nap'][e[1]],cat:typeof e[2]=='number'?d.c[e[2]][0]:e[2],amount:e[3],note:e[4],day:d.m+'-'+String(e[5]).padStart(2,'0'),who:d.w[e[6]],acc:e[7]||null}));
   o.savings=d.s.map(x=>({name:x[0],amount:x[1]}));o.goals=d.g.map(g=>({name:g[0],target:g[1],amount:g[2],monthly:g[3],icon:g[4]}));
@@ -183,13 +184,14 @@ function draw(){
   const oth=S.cats.filter(([k])=>!B[k]&&spent(k));$('otherBox').hidden=!oth.length;
   $('other').innerHTML=oth.map(([k,n])=>`<button class="item" data-k="${k}">${icon(cIcon(k))}<div><b>${esc(n)}</b>${k==S.company?'<span class="soft">Công ty trả lại, không tính vào nhà</span>':''}</div><strong>${vnd(spent(k))}</strong></button>`).join('');
   $('goals').innerHTML=S.goals.map((g,i)=>`<button data-g="${i}">${jar('g'+i,Math.max(0,Math.min(1,g.amount/g.target)),g.icon,'var(--grow)','var(--grow2)')}<b>${esc(g.name)}</b><span>${short(Math.max(0,g.amount))} / ${short(g.target)}</span></button>`).join('')||'<p class="soft" style="grid-column:1/-1">Chưa có hũ nào. Bấm Thêm để đặt mục tiêu đầu tiên.</p>';
-  const free=S.savings.reduce((a,x)=>a+x.amount,0)-S.goals.reduce((a,x)=>a+x.amount,0);
+  const cash=S.savings.filter(s=>!(s.name in S.inv)),free=cash.reduce((a,x)=>a+x.amount,0)-S.goals.reduce((a,x)=>a+x.amount,0);
   $('free').textContent=!S.goals.length?'':free>0?`Còn ${vnd(free)} chưa chia vào hũ nào.`:free<0?`Các hũ đang ghi nhiều hơn tiền thật ${vnd(-free)}.`:'Hũ đầy dần khi mình góp. Chạm vào hũ để góp thêm.';
   drawList();
   const top=Math.max(1,...S.history.map(h=>h[1]));
   $('hist').innerHTML=S.history.map(([k,v])=>`<div class="${k==S.month?'on':''}">${v?short(v):''}<em style="height:${v/top*70}%"></em>T${+k.slice(5)}</div>`).join('');
-  const tot=S.savings.reduce((a,s)=>a+s.amount,0);
-  $('save').innerHTML=S.savings.map((s,i)=>`<button class="item" data-i="${i}"><div><b>${esc(s.name)}</b></div><strong>${vnd(s.amount)}</strong></button>`).join('')||'<p class="soft" style="padding:10px 0">Chưa có khoản tiết kiệm nào.</p>';
+  const tot=cash.reduce((a,s)=>a+s.amount,0),row=s=>`<button class="item" data-i="${S.savings.indexOf(s)}"><div><b>${esc(s.name)}</b>${S.inv[s.name]?`<span class="soft">Lãi khoảng ${vnd(S.inv[s.name])}/tháng</span>`:''}</div><strong>${vnd(s.amount)}</strong></button>`,inv=S.savings.filter(s=>s.name in S.inv);
+  $('invBox').hidden=!inv.length;$('inv').innerHTML=inv.map(row).join('');
+  $('save').innerHTML=cash.map(row).join('')||'<p class="soft" style="padding:10px 0">Chưa có khoản tiết kiệm nào.</p>';
   $('months').textContent=tot?`Tổng ${vnd(tot)}${lim?`, đủ khoảng ${Math.round(tot/(lim+aside))} tháng nếu chi và góp quỹ đủ như kế hoạch`:''}.`:'';
   if($('dJar').open)drawJar();if($('dGoal').open)drawGoal();
 }
@@ -228,7 +230,7 @@ $('fSet').onsubmit=e=>{e.preventDefault();const v=i=>$(i).value.trim()&&$(i).val
   if(!$('oName').value.trim()||!v('oTarget')||bad('oSaved')||bad('oMonthly'))return toast('Kiểm tra lại tên và số tiền. Ví dụ: 40tr');
   const n=$('oName').value.trim();if(n!=setOld&&S.goals.some(g=>g.name==n))return toast('Đã có hũ tên này rồi');
   api({do:'goal',old:setOld,name:n,target:v('oTarget'),saved:v('oSaved'),monthly:v('oMonthly')})};
-$('save').onclick=e=>{const b=e.target.closest('[data-i]');if(b)openSave(S.savings[b.dataset.i])};
+$('save').onclick=$('inv').onclick=e=>{const b=e.target.closest('[data-i]');if(b)openSave(S.savings[b.dataset.i])};
 $('kChi').onclick=()=>setKind('chi');$('kThu').onclick=()=>setKind('thu');
 document.querySelectorAll('.x').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target==d&&e.clientY<d.getBoundingClientRect().top)d.close()}));
